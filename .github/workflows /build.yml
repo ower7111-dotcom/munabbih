@@ -2,50 +2,37 @@ name: Build Munabbih APK
 on:
   workflow_dispatch:
   push:
+    branches: [main]
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
+
+      # هذا يسرّع البناء الثاني والثالث بشكل كبير
+      - uses: gradle/actions/setup-gradle@v3
+
       - name: Create Capacitor project
         run: |
-          mkdir www
+          mkdir -p www
+          # لو index.html مش موجود، وقف هنا واعرف المشكلة بدل ما يكمل على الفاضي
+          test -f index.html || { echo "index.html not found!"; exit 1; }
           cp index.html www/index.html
           npm init -y
           npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/local-notifications@7
-          npx cap init Munabbih com.munabbih.app --web-dir www
+          npx cap init Munabbih com.munabbih.app --web-dir=www
           npx cap add android
+
       - name: Alarm sound and permissions
         run: |
           mkdir -p android/app/src/main/res/raw
-          python3 - <<'PY'
-          import wave, struct, math
-          sr = 11025
-          w = wave.open("android/app/src/main/res/raw/alarm.wav", "wb")
-          w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
-          for i in range(sr * 29):
-              t = i / sr; c = t % 1.0
-              on = c < 0.18 or 0.28 < c < 0.46
-              amp = (0.25 + 0.75 * min(1, t / 25)) * 0.8 if on else 0
-              sq = 1 if math.sin(2 * math.pi * 880 * t) >= 0 else -1
-              w.writeframes(struct.pack("<h", int(amp * sq * 0.6 * 32767)))
-          w.close()
-          PY
-          sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/><uses-permission android:name="android.permission.VIBRATE"/><application#' android/app/src/main/AndroidManifest.xml
-          npx cap sync android
-      - name: Build APK
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Munabbih-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
