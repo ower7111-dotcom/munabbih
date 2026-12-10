@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>منبهي - Alarm</title>
+<style>
+*{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif}
+body{margin:0;background:#0f172a;color:#fff;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:20px}
+h1{font-size:28px;margin:10px 0 2px}
+.sub{color:#94a3b8;font-size:14px;margin-bottom:18px}
+.clock{background:#1e293b;width:100%;max-width:380px;border-radius:22px;padding:22px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+#time{font-size:58px;font-weight:900;letter-spacing:1px}
+#date{color:#94a3b8;margin-top:4px}
+.card{background:#1e293b;width:100%;max-width:380px;border-radius:22px;padding:18px;margin-top:16px}
+label{display:block;color:#cbd5e1;font-size:14px;margin-bottom:8px}
+input,select{width:100%;padding:14px;border-radius:12px;border:1px solid #334155;background:#0f172a;color:#fff;font-size:18px;outline:none}
+select{margin-top:12px}
+.row{display:flex;gap:10px;margin-top:14px}
+button{flex:1;padding:14px;border:0;border-radius:12px;font-size:16px;font-weight:800;cursor:pointer}
+#startBtn{background:#22c55e;color:#000}
+#stopBtn{background:#ef4444;color:#fff;display:none}
+.status{margin-top:14px;background:#0f172a;border:1px dashed #334155;padding:12px;border-radius:12px;text-align:center;font-size:14px}
+#alarmBox{display:none;position:fixed;inset:0;background:#dc2626;z-index:99;flex-direction:column;align-items:center;justify-content:center;padding:20px;text-align:center}
+#alarmBox h2{font-size:36px;margin:0}
+#alarmBox p{font-size:18px}
+#alarmBox button{background:#fff;color:#000;padding:16px 30px;border-radius:14px;font-size:20px;font-weight:900;border:0;margin-top:20px}
+small{color:#94a3b8;display:block;margin-top:18px;text-align:center;line-height:1.7}
+</style>
+</head>
+<body>
+<h1>⏰ منبهي</h1>
+<div class="sub">منبه حقيقي - يشتغل بدون نت</div>
+
+<div class="clock">
+<div id="time">00:00:00</div>
+<div id="date">--</div>
+</div>
+
+<div class="card">
+<label>اختر وقت المنبه</label>
+<input type="time" id="alarmTime" value="07:00">
+<select id="sound">
+<option value="classic">صوت كلاسيكي - رنين قوي</option>
+<option value="beep">صوت تنبيه - بيب بيب</option>
+<option value="soft">صوت هادئ</option>
+</select>
+<div class="row">
+<button id="startBtn" onclick="setAlarm()">تشغيل المنبه ✅</button>
+<button id="stopBtn" onclick="cancelAlarm()">إلغاء المنبه ❌</button>
+</div>
+<div class="status" id="status">ما فيه منبه شغال الحين</div>
+</div>
+
+<div id="alarmBox">
+<h2>⏰ قوم قوم!</h2>
+<p id="alarmText">وصل وقت المنبه</p>
+<button onclick="stopRinging()">إيقاف المنبه</button>
+<button onclick="snooze()" style="background:#fde68a">غفوة 5 دقائق 😴</button>
+</div>
+
+<small>نصيحة عشان يرن أكيد:<br>خل الشاشة مفتوحة على التطبيق، وارفع الصوت، ولا تشغل وضع توفير البطارية.</small>
+
+<script>
+let alarmInterval=null, audioCtx=null, ringTimer=null, alarmOn=false;
+function updateClock(){
+  let now=new Date();
+  let h=String(now.getHours()).padStart(2,'0');
+  let m=String(now.getMinutes()).padStart(2,'0');
+  let s=String(now.getSeconds()).padStart(2,'0');
+  document.getElementById('time').textContent=h+':'+m+':'+s;
+  document.getElementById('date').textContent=now.toLocaleDateString('ar-SA',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+}
+setInterval(updateClock,1000); updateClock();
+
+function playSound(){
+  if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  let type=document.getElementById('sound').value;
+  let freq = type==='soft'? 660 : type==='beep'? 880 : 1040;
+  function beep(){
+    let o=audioCtx.createOscillator(), g=audioCtx.createGain();
+    o.connect(g); g.connect(audioCtx.destination);
+    o.frequency.value=freq; o.type='sine';
+    g.gain.setValueAtTime(0.6,audioCtx.currentTime);
+    o.start(); o.stop(audioCtx.currentTime+0.6);
+  }
+  beep();
+  ringTimer=setInterval(beep,900);
+  if(navigator.vibrate) navigator.vibrate([500,200,500,200,500]);
+}
+function setAlarm(){
+  let t=document.getElementById('alarmTime').value;
+  if(!t){alert('اختر الوقت أولا');return;}
+  if(alarmInterval) clearInterval(alarmInterval);
+  alarmOn=true;
+  document.getElementById('status').textContent='✅ المنبه مضبوط على الساعة '+t+' - خلك فاتح التطبيق';
+  document.getElementById('startBtn').style.display='none';
+  document.getElementById('stopBtn').style.display='block';
+  // wake lock try
+  if('wakeLock' in navigator){ navigator.wakeLock.request('screen').catch(()=>{}); }
+  alarmInterval=setInterval(()=>{
+    let now=new Date();
+    let cur=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+    if(cur===t && now.getSeconds()<2){ triggerAlarm(t); }
+  },1000);
+}
+function triggerAlarm(t){
+  document.getElementById('alarmText').textContent='الساعة الحين '+t+' - قوم!';
+  document.getElementById('alarmBox').style.display='flex';
+  playSound();
+}
+function stopRinging(){
+  if(ringTimer) clearInterval(ringTimer);
+  if(audioCtx) audioCtx.close(); audioCtx=null;
+  document.getElementById('alarmBox').style.display='none';
+  cancelAlarm();
+}
+function snooze(){
+  if(ringTimer) clearInterval(ringTimer);
+  if(audioCtx) audioCtx.close(); audioCtx=null;
+  document.getElementById('alarmBox').style.display='none';
+  let now=new Date(); now.setMinutes(now.getMinutes()+5);
+  let t=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+  document.getElementById('alarmTime').value=t;
+  setAlarm();
+}
+function cancelAlarm(){
+  if(alarmInterval) clearInterval(alarmInterval);
+  if(ringTimer) clearInterval(ringTimer);
+  alarmOn=false;
+  document.getElementById('status').textContent='ما فيه منبه شغال الحين';
+  document.getElementById('startBtn').style.display='block';
+  document.getElementById('stopBtn').style.display='none';
+}
+</script>
+</body>
+</html>
